@@ -71,6 +71,31 @@ This command will:
 
 During `make up`, the IPv4 public VIP range is auto-detected from the current kind container network (for example `172.19.1.0/24` when kind runs on `172.19.0.0/16`) and used to render runtime kustomize overlays under `.tmp/runtime-overlays/`.
 
+### Opening the dashboard
+
+`make up` installs the IronCore Dashboard by default. The first run builds the
+[pinned dashboard source](cluster/local/dashboard/source-revision) locally using
+the same container engine as Box, then loads it into kind. This needs Git,
+OpenSSL, and internet access for the source, base image, and Yarn dependencies.
+No registry credentials are needed for the default build.
+
+- To install and forward the browser port in one command, run `make up-dashboard`.
+- If the Box is already running, run `make dashboard-forward` instead.
+- Open [http://127.0.0.1:8080](http://127.0.0.1:8080) and paste the key from
+  `make dashboard-key` in another terminal. Keep the forwarding terminal open.
+
+The dashboard uses an in-cluster service account to read Machines, Networks,
+Network Interfaces, and Volumes in `default`, plus their cluster-scoped classes
+and pools. It does not mount your kubeconfig, enable developer mutation flows,
+or expose a network listener outside the pod. Use `make up-storage` to provision
+Box storage; the dashboard does not add a storage provider.
+
+Use `make up DASHBOARD_ENABLED=0` to skip installation or `make remove-dashboard`
+to remove the add-on. To reuse an already built **Box-compatible** local image,
+pass `DASHBOARD_IMAGE=<tag>`; the unmodified dashboard image does not run in
+Box mode. `DASHBOARD_SOURCE_DIR=/path/to/dashboard` can supply the pinned Git
+commit from a local checkout, without including uncommitted changes.
+
 ### Installing with storage
 
 By default IronCore in a Box will not deploy storage. If you need volumes in IronCore, run the following install command to deploy the IronCore stack together with ceph:

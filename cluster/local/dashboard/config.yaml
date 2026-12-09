@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Contributors to the IronCore project
+# SPDX-License-Identifier: Apache-2.0
+host: 127.0.0.1
+port: 8080
+metricsHost: 127.0.0.1
+logLevel: info
+logHttpRequestBody: false
+apiServerUrl: https://kubernetes.default.svc
+websocketAllowedOrigins: ['http://127.0.0.1:8080']
+frontend:
+  avatarSource: none
+ironcoreLocal:
+  enabled: true
+  inCluster: true
+  namespaces: [default]
+  origins: ['http://127.0.0.1:8080']
+  loginKeyFile: /etc/ironcore-dashboard/auth/loginKey

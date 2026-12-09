@@ -1,0 +1,146 @@
+# SPDX-FileCopyrightText: Contributors to the IronCore project
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ironcore-dashboard
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ironcore-dashboard
+  namespace: ironcore-dashboard
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ironcore-in-a-box-dashboard-reader
+rules:
+- apiGroups: ["compute.ironcore.dev"]
+  resources: ["machineclasses", "machinepools"]
+  verbs: ["get", "list"]
+- apiGroups: ["storage.ironcore.dev"]
+  resources: ["volumeclasses", "volumepools"]
+  verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ironcore-in-a-box-dashboard-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ironcore-in-a-box-dashboard-reader
+subjects:
+- kind: ServiceAccount
+  name: ironcore-dashboard
+  namespace: ironcore-dashboard
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ironcore-in-a-box-dashboard-reader
+  namespace: default
+rules:
+- apiGroups: ["compute.ironcore.dev"]
+  resources: ["machines"]
+  verbs: ["get", "list"]
+- apiGroups: ["networking.ironcore.dev"]
+  resources: ["networks", "networkinterfaces", "virtualips", "loadbalancers"]
+  verbs: ["get", "list"]
+- apiGroups: ["storage.ironcore.dev"]
+  resources: ["volumes"]
+  verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ironcore-in-a-box-dashboard-reader
+  namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ironcore-in-a-box-dashboard-reader
+subjects:
+- kind: ServiceAccount
+  name: ironcore-dashboard
+  namespace: ironcore-dashboard
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ironcore-dashboard
+  namespace: ironcore-dashboard
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ironcore-dashboard
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ironcore-dashboard
+    spec:
+      serviceAccountName: ironcore-dashboard
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: dashboard
+        image: ironcore-dashboard:box
+        imagePullPolicy: Never
+        env:
+        - name: NODE_ENV
+          value: development
+        - name: GARDENER_CONFIG
+          value: /etc/ironcore-dashboard/config/config.yaml
+        - name: KUBERNETES_SERVICE_HOST
+          value: kubernetes.default.svc
+        - name: KUBERNETES_SERVICE_PORT
+          value: "443"
+        - name: SESSION_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: ironcore-dashboard-auth
+              key: sessionSecret
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          exec:
+            command:
+            - /usr/local/bin/node
+            - -e
+            - 'fetch("http://127.0.0.1:8080/healthz").then(r => { if (!r.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })'
+          timeoutSeconds: 3
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        volumeMounts:
+        - name: config
+          mountPath: /etc/ironcore-dashboard/config
+          readOnly: true
+        - name: auth
+          mountPath: /etc/ironcore-dashboard/auth
+          readOnly: true
+      volumes:
+      - name: config
+        configMap:
+          name: ironcore-dashboard-config
+      - name: auth
+        secret:
+          secretName: ironcore-dashboard-auth
+          items:
+          - key: loginKey
+            path: loginKey

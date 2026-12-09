@@ -17,6 +17,12 @@ export KIND_CLUSTER_NAME
 export LIBVIRT_PROVIDER_CONFIG_DIR
 export LIBVIRT_PROVIDER_IMAGE_TAG
 
+# Build the pinned dashboard locally unless a compatible prebuilt image is supplied.
+DASHBOARD_ENABLED ?= 1
+DASHBOARD_IMAGE ?=
+DASHBOARD_BUILD_IMAGE = ironcore-dashboard:box-$(shell cut -c1-12 cluster/local/dashboard/source-revision)-$(shell git hash-object cluster/local/dashboard/box-runtime.patch | cut -c1-12)
+export DASHBOARD_SOURCE_DIR
+
 # Expected kubectl context for the kind cluster
 KIND_CONTEXT := kind-$(KIND_CLUSTER_NAME)
 
@@ -94,7 +100,35 @@ delete-storage: cleanup-storage delete
 ## Install components
 up: prepare ironcore ironcore-net apinetlet setup-network metalnetlet libvirt-provider ## Bring up the ironcore stack
 
+ifeq ($(DASHBOARD_ENABLED),1)
+	@$(MAKE) dashboard
+endif
+
 up-storage: up rook ceph-volume-provider
+
+.PHONY: dashboard dashboard-forward dashboard-key up-dashboard remove-dashboard
+dashboard: guard-cluster kubectl ## Install the read-only dashboard in the Box
+	@set -e; image="$(DASHBOARD_IMAGE)"; \
+	if [ -z "$$image" ]; then image="$(DASHBOARD_BUILD_IMAGE)"; hack/build-dashboard.sh "$(CRE)" "$$image"; fi; \
+	$(KIND_CTX) load docker-image "$$image"; \
+	hack/install-dashboard.sh "$(KUBECTL)" "$(KIND_CONTEXT)" "$$image"
+	@echo "Dashboard ready. Run make dashboard-forward and visit http://127.0.0.1:8080."
+
+dashboard-key: guard-cluster kubectl ## Print the local dashboard login key
+	@$(KUBECTL_CTX) -n ironcore-dashboard get secret ironcore-dashboard-auth -o 'jsonpath={.data.loginKey}' | openssl base64 -d -A
+	@echo
+
+dashboard-forward: guard-cluster kubectl ## Forward the dashboard to http://127.0.0.1:8080
+	@echo "Open http://127.0.0.1:8080. For the login key, run make dashboard-key in another terminal."
+	$(KUBECTL_CTX) -n ironcore-dashboard port-forward --address 127.0.0.1 deployment/ironcore-dashboard 8080:8080
+
+up-dashboard: up ## Install the Box stack and keep the dashboard available on localhost
+	@$(MAKE) dashboard-forward
+
+remove-dashboard: guard-cluster kubectl ## Remove the Box dashboard, its private namespace, and its RBAC
+	$(KUBECTL_CTX) -n default delete role,rolebinding ironcore-in-a-box-dashboard-reader --ignore-not-found=true
+	$(KUBECTL_CTX) delete clusterrole,clusterrolebinding ironcore-in-a-box-dashboard-reader --ignore-not-found=true
+	$(KUBECTL_CTX) delete namespace ironcore-dashboard --ignore-not-found=true
 
 prepare: prepare-local-config kubectl cmctl kind-cluster ## Prepare the environment
 	$(KUBECTL_CTX) apply -k .tmp/config/cluster/local/prepare
@@ -149,7 +183,7 @@ down: remove-libvirt-provider remove-metalnetlet remove-metalnet remove-dpservic
 
 down-storage: remove-ceph-volume-provider remove-rook down
 
-remove-ironcore: guard-cluster kubectl ## Remove the ironcore
+remove-ironcore: remove-dashboard guard-cluster kubectl ## Remove the ironcore
 	$(KUBECTL_CTX) delete -k .tmp/config/cluster/local/ironcore  --ignore-not-found=true
 
 remove-ironcore-net: guard-cluster kubectl ## Remove the ironcore
