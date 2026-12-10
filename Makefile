@@ -19,6 +19,9 @@ export LIBVIRT_PROVIDER_IMAGE_TAG
 
 # Pull the pinned Box image by default; keep local builds and overrides available.
 DASHBOARD_ENABLED ?= 1
+# Host port for the dashboard port-forward. Must stay 8446: the published
+# dashboard frontend pins its "local" environment to http://127.0.0.1:8446.
+DASHBOARD_PORT ?= 8446
 DASHBOARD_IMAGE ?=
 DASHBOARD_BUILD_LOCAL ?= 0
 DASHBOARD_RELEASE_DIGEST := 74b7b677043b5ec291a7fec6e5cef0985e5b24f6d9ee8468960ce802f7a3d891
@@ -124,15 +127,15 @@ dashboard: guard-cluster kubectl ## Install the read-only dashboard in the Box
 	fi; \
 	$(KIND_CTX) load docker-image "$$image"; \
 	hack/install-dashboard.sh "$(KUBECTL)" "$(KIND_CONTEXT)" "$$image"
-	@echo "Dashboard ready. Run make dashboard-forward and visit http://127.0.0.1:8080."
+	@echo "Dashboard ready. Run make dashboard-forward and visit http://127.0.0.1:$(DASHBOARD_PORT)."
 
 dashboard-key: guard-cluster kubectl ## Print the local dashboard login key
 	@$(KUBECTL_CTX) -n ironcore-dashboard get secret ironcore-dashboard-auth -o 'jsonpath={.data.loginKey}' | openssl base64 -d -A
 	@echo
 
-dashboard-forward: guard-cluster kubectl ## Forward the dashboard to http://127.0.0.1:8080
-	@echo "Open http://127.0.0.1:8080. For the login key, run make dashboard-key in another terminal."
-	$(KUBECTL_CTX) -n ironcore-dashboard port-forward --address 127.0.0.1 deployment/ironcore-dashboard 8080:8080
+dashboard-forward: guard-cluster kubectl ## Forward the dashboard to http://127.0.0.1:8446
+	@echo "Open http://127.0.0.1:$(DASHBOARD_PORT). For the login key, run make dashboard-key in another terminal."
+	$(KUBECTL_CTX) -n ironcore-dashboard port-forward --address 127.0.0.1 deployment/ironcore-dashboard $(DASHBOARD_PORT):8080
 
 up-dashboard: up ## Install the Box stack and keep the dashboard available on localhost
 	@$(MAKE) dashboard-forward

@@ -6,12 +6,15 @@ metricsHost: 127.0.0.1
 logLevel: info
 logHttpRequestBody: false
 apiServerUrl: https://kubernetes.default.svc
-websocketAllowedOrigins: ['http://127.0.0.1:8080']
+# The dashboard frontend bundle pins the "local" environment to origin
+# http://127.0.0.1:8446, so the browser must reach it on host port 8446
+# (forwarded to the container's 8080). These origins must match that.
+websocketAllowedOrigins: ['http://127.0.0.1:8446']
 frontend:
   avatarSource: none
 ironcoreLocal:
   enabled: true
   inCluster: true
   namespaces: [default]
-  origins: ['http://127.0.0.1:8080']
+  origins: ['http://127.0.0.1:8446']
   loginKeyFile: /etc/ironcore-dashboard/auth/loginKey

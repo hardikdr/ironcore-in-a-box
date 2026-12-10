@@ -79,8 +79,10 @@ No registry login or local dashboard build is required.
 
 - To install and forward the browser port in one command, run `make up-dashboard`.
 - If the Box is already running, run `make dashboard-forward` instead.
-- Open [http://127.0.0.1:8080](http://127.0.0.1:8080) and paste the key from
+- Open [http://127.0.0.1:8446](http://127.0.0.1:8446) and paste the key from
   `make dashboard-key` in another terminal. Keep the forwarding terminal open.
+- The host port is fixed at 8446 because the dashboard frontend pins its local
+  environment to that origin; serving it on another port returns an origin error.
 
 The dashboard uses an in-cluster service account to read Machines, Networks,
 Network Interfaces, and Volumes in `default`, plus their cluster-scoped classes
