@@ -71,6 +71,33 @@ This command will:
 
 During `make up`, the IPv4 public VIP range is auto-detected from the current kind container network (for example `172.19.1.0/24` when kind runs on `172.19.0.0/16`) and used to render runtime kustomize overlays under `.tmp/runtime-overlays/`.
 
+### Opening the dashboard
+
+`make up` installs the IronCore Dashboard by default. Box pulls the public,
+digest-pinned dashboard image for Linux AMD64 or ARM64 and loads it into kind.
+No registry login or local dashboard build is required.
+
+- To install and forward the browser port in one command, run `make up-dashboard`.
+- If the Box is already running, run `make dashboard-forward` instead.
+- Open [http://127.0.0.1:8446](http://127.0.0.1:8446) and paste the key from
+  `make dashboard-key` in another terminal. Keep the forwarding terminal open.
+- The host port is fixed at 8446 because the dashboard frontend pins its local
+  environment to that origin; serving it on another port returns an origin error.
+
+The dashboard uses an in-cluster service account to read Machines, Networks,
+Network Interfaces, and Volumes in `default`, plus their cluster-scoped classes
+and pools. It does not mount your kubeconfig, enable developer mutation flows,
+or expose a network listener outside the pod. Use `make up-storage` to provision
+Box storage; the dashboard does not add a storage provider.
+
+Use `make up DASHBOARD_ENABLED=0` to skip installation or `make remove-dashboard`
+to remove the add-on. To reuse an already built **Box-compatible** local image,
+pass `DASHBOARD_IMAGE=<tag>`; the unmodified dashboard image does not run in
+Box mode. To build the [pinned source](cluster/local/dashboard/source-revision)
+instead, pass `DASHBOARD_BUILD_LOCAL=1`. You can also use
+`DASHBOARD_SOURCE_DIR=/path/to/dashboard` to build the pinned commit from a
+local checkout, without including uncommitted changes.
+
 ### Installing with storage
 
 By default IronCore in a Box will not deploy storage. If you need volumes in IronCore, run the following install command to deploy the IronCore stack together with ceph:

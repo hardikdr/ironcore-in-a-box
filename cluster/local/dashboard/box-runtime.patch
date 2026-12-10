@@ -1,0 +1,118 @@
+diff --git a/Dockerfile b/Dockerfile
+index 8b5104a..f593c88 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -60,7 +60,7 @@ RUN yarn workspace @gardener-dashboard/backend version "$(cat VERSION)"
+ RUN yarn workspace @gardener-dashboard/frontend version "$(cat VERSION)"
+
+ # run frontend build
+-RUN yarn workspace @gardener-dashboard/frontend run build
++RUN yarn workspace @gardener-dashboard/frontend run build --mode ironcore-local --outDir dist
+
+ # build application
+ RUN yarn workspace @gardener-dashboard/backend prod-install --pack /app/dist \
+diff --git a/backend/__tests__/ironcoreLocal.spec.js b/backend/__tests__/ironcoreLocal.spec.js
+index 22e6a80..7204dec 100644
+--- a/backend/__tests__/ironcoreLocal.spec.js
++++ b/backend/__tests__/ironcoreLocal.spec.js
+@@ -47,6 +47,24 @@ beforeEach(async () => {
+ })
+ afterEach(() => new Promise(resolve => server.close(resolve)))
+
++it('pins the read-only Box boundary to the Kubernetes service and keeps ordinary local mode on loopback', () => {
++  const server = 'https://kubernetes.default.svc'
++  const options = {
++    inCluster: true,
++    client: { cluster: { server: new URL(server), insecureSkipTlsVerify: false } },
++    server,
++    host: '127.0.0.1',
++    loginSecret: key,
++    sessionSecrets: [key.repeat(2)],
++    namespaces: ['default'],
++    origins: ['http://127.0.0.1:8080'],
++  }
++  expect(createLocalBoundary(options)).toBeDefined()
++  expect(() => createLocalBoundary({ ...options, inCluster: false })).toThrow(/loopback/)
++  expect(() => createLocalBoundary({ ...options, server: 'https://remote.example' })).toThrow(/in-cluster API service/)
++  expect(() => createLocalBoundary({ ...options, lifecycle: { enabled: true } })).toThrow(/read-only/)
++  expect(() => createLocalBoundary({ ...options, persistence: { enabled: true } })).toThrow(/read-only/)
++})
+ it('rejects unauthenticated requests and wrong login keys without reading Kubernetes', async () => {
+   await send('get', path).expect(401)
+   await send('post', '/auth/local/session').send({ key: 'wrong' }).expect(401)
+diff --git a/backend/lib/app.js b/backend/lib/app.js
+index 4578e61..058cb84 100644
+--- a/backend/lib/app.js
++++ b/backend/lib/app.js
+@@ -121,6 +121,8 @@ app.use(helmet.contentSecurityPolicy({
+     imgSrc,
+     scriptSrc: ['\'self\'', '\'unsafe-eval\''],
+     frameAncestors: ['\'self\''],
++    // Box is accessed over an explicit HTTP loopback port-forward.
++    ...(config.ironcoreLocal?.inCluster === true && { upgradeInsecureRequests: null }),
+   },
+ }))
+ app.use(helmet.referrerPolicy({
+diff --git a/backend/lib/ironcore/local.js b/backend/lib/ironcore/local.js
+index 4059ee6..0b439e4 100644
+--- a/backend/lib/ironcore/local.js
++++ b/backend/lib/ironcore/local.js
+@@ -58,7 +58,7 @@ export function buildDevTarget (devTargetConfig) {
+   return Object.freeze({ id: 'dev', title: devTargetConfig.title, context: devTargetConfig.context, zone: devTargetConfig.zone, enabled: true })
+ }
+
+-export function createLocalBoundary ({ client, getClient, target = targets.local, devTargetConfig, identity = 'local-developer', sessionSecrets, loginSecret, namespaces, origins, server, host, persistence, persistenceClient, lifecycle, lifecycleClient, getLifecycleClient, transportMeasurements = {} }) {
++export function createLocalBoundary ({ client, getClient, target = targets.local, devTargetConfig, identity = 'local-developer', sessionSecrets, loginSecret, namespaces, origins, server, host, persistence, persistenceClient, lifecycle, lifecycleClient, getLifecycleClient, transportMeasurements = {}, inCluster = false }) {
+   const isDevTarget = target.id === 'dev'
+   assert.ok(target === targets.local || isDevTarget, 'Only approved configured targets are supported')
+   const cookieName = target === targets.local ? 'ironcore-local-session' : 'ironcore-dev-session'
+@@ -67,7 +67,12 @@ export function createLocalBoundary ({ client, getClient, target = targets.local
+   const endpoint = new URL(server)
+   assert.equal(endpoint.protocol, 'https:')
+   if (target === targets.local) {
+-    assert.equal(endpoint.hostname, '127.0.0.1', 'Local API must use loopback')
++    if (inCluster) {
++      assert.equal(endpoint.href, 'https://kubernetes.default.svc/', 'Box must use the in-cluster API service')
++      assert.ok(persistence?.enabled !== true && lifecycle?.enabled !== true, 'Box is read-only')
++    } else {
++      assert.equal(endpoint.hostname, '127.0.0.1', 'Local API must use loopback')
++    }
+     assert.equal(client.cluster.server.href, endpoint.href, 'Kubeconfig and explicit target disagree')
+     assert.equal(client.cluster.insecureSkipTlsVerify, false, 'Kubernetes TLS verification is required')
+   } else {
+@@ -304,7 +309,9 @@ export function createLocalBoundary ({ client, getClient, target = targets.local
+   routes.get('/ironcore/target', (req, res) => res.send({
+     ...target,
+     namespaces,
+-    credentialMode: target === targets.local ? 'explicitly authorized local administrator' : 'approved operator viewer',
++    credentialMode: inCluster
++      ? 'read-only Box service account'
++      : target === targets.local ? 'explicitly authorized local administrator' : 'approved operator viewer',
+     readOnly: true,
+     machineLifecycle: machineLifecycle.capability(),
+     machinePersistence: gate.enabled ? { enabled: true, machine: gate.machine } : { enabled: false },
+diff --git a/backend/lib/ironcore/runtime.js b/backend/lib/ironcore/runtime.js
+index 2057707..f0ae3dd 100644
+--- a/backend/lib/ironcore/runtime.js
++++ b/backend/lib/ironcore/runtime.js
+@@ -24,6 +24,12 @@ if (localEnabled) {
+ }
+ const transportMeasurements = { requests: 0, responses: 0, statusCodes: {} }
+ const devEnabled = localEnabled && config.ironcoreLocal.target === 'dev'
++const inCluster = localEnabled && config.ironcoreLocal.inCluster === true
++if (inCluster) {
++  assert.ok(!devEnabled && !process.env.KUBECONFIG, 'Box requires its in-cluster ServiceAccount')
++  assert.ok(config.ironcoreLocal.machinePersistence?.enabled !== true, 'Box persistence is forbidden')
++  assert.ok(config.ironcoreLocal.machineLifecycle?.enabled !== true, 'Box lifecycle mutations are forbidden')
++}
+ if (localEnabled) {
+   assert.ok(!config.ironcoreLocal.target || ['local', 'dev'].includes(config.ironcoreLocal.target))
+   assert.ok(!devEnabled || config.ironcoreLocal.machinePersistence?.enabled !== true, 'Dev persistence is forbidden')
+@@ -70,6 +76,7 @@ export const localBoundary = localEnabled
+     origins: config.ironcoreLocal.origins,
+     server: config.apiServerUrl,
+     host: config.host,
++    inCluster,
+     lifecycle: config.ironcoreLocal.machineLifecycle,
+     lifecycleClient: devEnabled ? undefined : createPersistenceClient({ ...config.ironcoreLocal.machineLifecycle, tokenOnly: true }, config.apiServerUrl, options),
+     getLifecycleClient: devEnabled ? undefined : createReloadingPersistenceProvider(config.ironcoreLocal.machineLifecycle, config.apiServerUrl, options),
