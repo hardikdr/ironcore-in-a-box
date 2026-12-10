@@ -73,11 +73,9 @@ During `make up`, the IPv4 public VIP range is auto-detected from the current ki
 
 ### Opening the dashboard
 
-`make up` installs the IronCore Dashboard by default. The first run builds the
-[pinned dashboard source](cluster/local/dashboard/source-revision) locally using
-the same container engine as Box, then loads it into kind. This needs Git,
-OpenSSL, and internet access for the source, base image, and Yarn dependencies.
-No registry credentials are needed for the default build.
+`make up` installs the IronCore Dashboard by default. Box pulls the public,
+digest-pinned dashboard image for Linux AMD64 or ARM64 and loads it into kind.
+No registry login or local dashboard build is required.
 
 - To install and forward the browser port in one command, run `make up-dashboard`.
 - If the Box is already running, run `make dashboard-forward` instead.
@@ -93,8 +91,10 @@ Box storage; the dashboard does not add a storage provider.
 Use `make up DASHBOARD_ENABLED=0` to skip installation or `make remove-dashboard`
 to remove the add-on. To reuse an already built **Box-compatible** local image,
 pass `DASHBOARD_IMAGE=<tag>`; the unmodified dashboard image does not run in
-Box mode. `DASHBOARD_SOURCE_DIR=/path/to/dashboard` can supply the pinned Git
-commit from a local checkout, without including uncommitted changes.
+Box mode. To build the [pinned source](cluster/local/dashboard/source-revision)
+instead, pass `DASHBOARD_BUILD_LOCAL=1`. You can also use
+`DASHBOARD_SOURCE_DIR=/path/to/dashboard` to build the pinned commit from a
+local checkout, without including uncommitted changes.
 
 ### Installing with storage
 
